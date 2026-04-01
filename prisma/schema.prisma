@@ -1,0 +1,192 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============ LOKASI & KOLAM ============
+
+enum GolonganKolam {
+  FILTER // Kolam Filter (Non-Tanah) - Sukaraja
+  TANAH  // Kolam Tanah - Ds. Keramat & Ds. Penican
+}
+
+enum KategoriKolam {
+  INDUKAN       // Kategori 1 - Indukan/Master
+  JUMBO         // Kategori 2 - Jumbo Size / Calon Indukan
+  KONTES        // Kategori 3 - Siap Kontes
+  SMALL         // Kategori 4 - Small Size
+  PEMBESARAN    // Kolam 10 - Pembesaran Khusus (Penjinak)
+  PENANGKARAN   // Kategori 5 - Aquarium Breeding
+  TANAH_BESAR   // Kolam Tanah pembesaran grade bagus
+}
+
+model Lokasi {
+  id        String   @id @default(cuid())
+  nama      String   // "Sukaraja", "Ds. Keramat", "Ds. Penican"
+  alamat    String?
+  kolam     Kolam[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Kolam {
+  id        String         @id @default(cuid())
+  nama      String         // "Kolam 1", "Aquarium 3", dll
+  golongan  GolonganKolam
+  kategori  KategoriKolam
+  lokasiId  String
+  lokasi    Lokasi         @relation(fields: [lokasiId], references: [id])
+  kapasitas Int?           // max ikan (opsional)
+  aktif     Boolean        @default(true)
+  ikan      Ikan[]
+  perpindahanDari PerpindahanKolam[] @relation("KolamAsal")
+  perpindahanKe   PerpindahanKolam[] @relation("KolamTujuan")
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+}
+
+// ============ IKAN ============
+
+enum GradeIkan {
+  SHOW_QUALITY // Kualitas terbaik, layak kontes & premium
+  GRADE_A      // Kualitas bagus, siap jual
+  GRADE_B      // Perlu pembesaran lebih lanjut
+  BELUM_SORTIR // Baru masuk, belum disortir
+}
+
+enum StatusIkan {
+  DI_KOLAM   // Masih di kolam
+  TERJUAL    // Sudah dijual
+  MATI       // Mati / afkir
+  PINDAH     // Dipindahkan ke kolam lain (historical)
+}
+
+model Ikan {
+  id          String     @id @default(cuid())
+  kode        String     @unique // Kode identifikasi unik
+  jenis       String     // "Kohaku", "Sanke", "Showa", "Karasi", dll
+  ukuran      Float?     // dalam cm
+  grade       GradeIkan  @default(BELUM_SORTIR)
+  status      StatusIkan @default(DI_KOLAM)
+  hargaBeli   Float?     // Harga per ekor (setelah sortir, dihitung dari borong)
+  hargaJual   Float?     // Harga jual yang ditentukan
+  kolamId     String?
+  kolam       Kolam?     @relation(fields: [kolamId], references: [id])
+  pembelianId String?
+  pembelian   Pembelian? @relation(fields: [pembelianId], references: [id])
+  penjualanId String?
+  penjualan   Penjualan? @relation(fields: [penjualanId], references: [id])
+  sortirId    String?
+  sortir      Sortir?    @relation(fields: [sortirId], references: [id])
+  perpindahan PerpindahanKolam[]
+  catatan     String?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@index([kolamId])
+  @@index([status])
+  @@index([grade])
+}
+
+// ============ SUPPLIER & PEMBELIAN ============
+
+model Supplier {
+  id        String      @id @default(cuid())
+  nama      String
+  nomorId   String?     // Nomor identifikasi supplier
+  lokasi    String?
+  telepon   String?
+  catatan   String?
+  pembelian Pembelian[]
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+}
+
+enum AsalIkan {
+  SUPPLIER     // Beli dari petani koi (borong)
+  PANEN_SENDIRI // Hasil pembesaran kolam tanah
+}
+
+model Pembelian {
+  id          String    @id @default(cuid())
+  tanggal     DateTime  @default(now())
+  asal        AsalIkan
+  supplierId  String?
+  supplier    Supplier? @relation(fields: [supplierId], references: [id])
+  totalEkor   Int       // Jumlah ekor yang dibeli/dipanen
+  subtotal    Float     // Harga borong keseluruhan
+  catatan     String?
+  ikan        Ikan[]    // Ikan hasil pembelian ini
+  sortir      Sortir[]  // Proses sortir dari pembelian ini
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([tanggal])
+}
+
+// ============ SORTIR / GRADING ============
+
+model Sortir {
+  id           String    @id @default(cuid())
+  tanggal      DateTime  @default(now())
+  pembelianId  String
+  pembelian    Pembelian @relation(fields: [pembelianId], references: [id])
+  showQuality  Int       @default(0) // Jumlah Show Quality
+  gradeA       Int       @default(0) // Jumlah Grade A
+  gradeB       Int       @default(0) // Jumlah Grade B
+  catatan      String?
+  ikan         Ikan[]    // Ikan yang disortir
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+// ============ PENJUALAN ============
+
+enum ChannelPenjualan {
+  TOKOPEDIA
+  SHOPEE
+  INSTAGRAM
+  FACEBOOK
+  TIKTOK
+  WHATSAPP
+  LANGSUNG // Beli langsung di tempat
+  LAINNYA
+}
+
+model Penjualan {
+  id        String            @id @default(cuid())
+  tanggal   DateTime          @default(now())
+  channel   ChannelPenjualan
+  pembeli   String?           // Nama pembeli (opsional)
+  telepon   String?
+  total     Float             // Total harga penjualan
+  catatan   String?
+  ikan      Ikan[]            // Ikan yang dijual
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  @@index([tanggal])
+  @@index([channel])
+}
+
+// ============ PERPINDAHAN KOLAM ============
+
+model PerpindahanKolam {
+  id           String   @id @default(cuid())
+  tanggal      DateTime @default(now())
+  ikanId       String
+  ikan         Ikan     @relation(fields: [ikanId], references: [id])
+  kolamAsalId  String
+  kolamAsal    Kolam    @relation("KolamAsal", fields: [kolamAsalId], references: [id])
+  kolamTujuanId String
+  kolamTujuan  Kolam    @relation("KolamTujuan", fields: [kolamTujuanId], references: [id])
+  alasan       String?  // "Naik grade", "Redistribusi sortir", dll
+  createdAt    DateTime @default(now())
+
+  @@index([ikanId])
+  @@index([tanggal])
+}
